@@ -1,5 +1,5 @@
 // Telas do painel. Cada função desenha em #view; as ações usam data-action (tratadas em main.js).
-import { allocations, brl, compareMonths, offsetPairs, installment, isFee, isLateFee, monthOffsetLabel, ownerTotals, plain, projection, sortInvoices, splitCents, suggestOwners, historyTransactions, num, CARD_PAYER } from "./finance.js";
+import { allocations, brl, compareMonths, offsetPairs, installment, isFee, isLateFee, monthOffsetLabel, ownerTotals, plain, projection, round2, sortInvoices, splitCents, suggestOwners, historyTransactions, num, CARD_PAYER } from "./finance.js";
 import { pdfs, pdfUrl, store } from "./store.js";
 import { $, app, avatar, canEdit, color, daysUntil, describe, esc, first, month, PILL } from "./ui.js";
 
@@ -52,6 +52,53 @@ function monthTransactions(state, invoice) {
   return invoice.id === state.activeInvoiceId ? state.transactions : invoice.transactions || [];
 }
 
+/** Etiquetas de quem é a compra (no mês em que ela aparece). */
+const whoChips = tx => { const a = allocations(tx); return a.length ? a.map(x => `<span class="who-chip" style="--c:${color(x.owner)}">${esc(first(x.owner))}</span>`).join("") : '<span class="who-chip unk">sem dono</span>'; };
+
+/** Parte de uma pessoa num lançamento. */
+const shareOf = (tx, owner) => round2(allocations(tx).filter(a => a.owner === owner).reduce((s, a) => s + num(a.amount), 0));
+
+/** Perfil: participação mês a mês e o que mudou em relação ao mês anterior. */
+function personHistory(owner, m) {
+  const state = store.state, c = color(owner);
+  const months = sortInvoices(state.invoices).filter(i => i.id === state.activeInvoiceId || (i.transactions || []).length);
+  const idx = months.findIndex(i => i.id === m.invoice.id);
+  if (idx < 0) return "";
+  const totalIn = i => round2(monthTransactions(state, i).reduce((s, tx) => s + shareOf(tx, owner), 0));
+  const series = months.slice(Math.max(0, idx - 5), idx + 1).map(i => ({ i, v: totalIn(i) }));
+  const max = Math.max(...series.map(x => x.v), 1);
+  const bars = `<div class="eyebrow">Participação mês a mês</div>
+    <div class="bars">${series.map((x, k) => `<div class="col"><em>${x.v ? brl(x.v).replace("R$ ", "") : "—"}</em><div class="stk" style="height:${Math.max(0, x.v) / max * 100}%;background:${c};opacity:${k === series.length - 1 ? 1 : .55}"></div><small>${esc(x.i.month.slice(0, 3))}</small></div>`).join("")}</div>`;
+  const prev = months[idx - 1];
+  if (!prev) return `<h2>Como ${esc(first(owner))} vem usando o cartão</h2><section class="card">${bars}<p class="sub top-gap">Ainda não há mês anterior para comparar.</p></section>`;
+  const cmp = compareMonths(monthTransactions(state, prev), m.transactions);
+  const fresh = cmp.fresh.map(tx => ({ tx, v: shareOf(tx, owner) })).filter(x => Math.abs(x.v) > 0.004);
+  const ended = cmp.ended.map(tx => ({ tx, v: shareOf(tx, owner) })).filter(x => Math.abs(x.v) > 0.004);
+  const changed = cmp.continuing.map(({ tx, previous }) => ({ tx, before: shareOf(previous, owner), v: shareOf(tx, owner) }))
+    .filter(x => Math.abs(x.v - x.before) > 0.5).map(x => ({ ...x, why: !x.before ? "passou a ser sua" : !x.v ? `passou para ${allocations(x.tx).map(a => first(a.owner)).join(" + ") || "sem dono"}` : `era ${brl(x.before)}` }));
+  const cur = series.at(-1).v, before = totalIn(prev), diff = round2(cur - before);
+  const sum = list => round2(list.reduce((s, x) => s + x.v, 0));
+  const delta = round2(diff - sum(fresh) + sum(ended));  // tudo o que não entrou nem saiu (inclui centavos de parcela)
+  const row = (x, extra = "") => `<div><span>${esc(x.tx.date)} · ${esc(x.tx.merchant)} <small>${esc(x.tx.installment || "à vista")}</small>${extra ? ` <small>· ${esc(extra)}</small>` : ""}${describe(x.tx) ? `<span class="desc">${esc(describe(x.tx))}</span>` : ""}</span>${money(x.v)}</div>`;
+  const block = (cls, label, items, total, fmt) => items.length ? `<details ${items.length <= 6 ? "open" : ""} class="chg ${cls}"><summary>${label} · ${plural(items.length, "item", "itens")} · ${brl(total)}</summary><div class="mini-list">${items.map(fmt).join("")}</div></details>` : "";
+  return `<h2>Como ${esc(first(owner))} vem usando o cartão</h2>
+  <section class="card">
+    <div class="grid g2 hist">
+      <div>${bars}</div>
+      <div>
+        <div class="eyebrow">Comparado com ${esc(prev.month)}</div>
+        <div class="big sm ${diff > 0.004 ? "up" : diff < -0.004 ? "down" : ""}">${Math.abs(diff) < 0.005 ? "igual" : `${diff > 0 ? "▲" : "▼"} ${brl(Math.abs(diff))}`}</div>
+        <div class="sub">${esc(prev.month)}: ${brl(before)} → ${esc(m.invoice.month)}: ${brl(cur)}</div>
+        <div class="chg-sum">${fresh.length ? `<span class="in">+ ${brl(sum(fresh))} entrou</span>` : ""}${ended.length ? `<span class="out">− ${brl(sum(ended))} saiu</span>` : ""}${Math.abs(delta) >= 0.01 ? `<span>${delta >= 0 ? "+" : "−"} ${brl(Math.abs(delta))} ${changed.length ? "mudou" : "centavos de parcela"}</span>` : ""}</div>
+      </div>
+    </div>
+    ${block("in", "Entrou neste mês", fresh, sum(fresh), x => row(x))}
+    ${block("out", `Saiu desde ${esc(prev.month)}`, ended, sum(ended), x => row(x, installment(x.tx.installment) ? "terminou" : "não voltou"))}
+    ${block("mid", "Mudou de valor ou de dono", changed, round2(changed.reduce((s, x) => s + x.v - x.before, 0)), x => row(x, x.why))}
+    ${!fresh.length && !ended.length && !changed.length ? '<p class="sub top-gap">Nada entrou nem saiu: só as mesmas parcelas continuam.</p>' : ""}
+  </section>`;
+}
+
 /** Bloco "Comparado com o mês anterior". */
 function comparison(m) {
   const state = store.state, ordered = sortInvoices(state.invoices), index = ordered.findIndex(i => i.id === m.invoice.id);
@@ -66,7 +113,7 @@ function comparison(m) {
   const cmp = compareMonths(prevTx, m.transactions);
   const prevOwners = ownerTotals(prevTx, state.owners).people;
   const deltas = m.owners.filter(o => prevOwners[o]?.count).map(o => ({ o, d: m.totals.people[o].total - prevOwners[o].total })).filter(x => Math.abs(x.d) > 0.5);
-  const list = (items, label) => items.length ? `<details><summary>${label} (${items.length})</summary><div class="mini-list">${items.map(tx => `<div><span>${esc(tx.date)} · ${esc(tx.merchant)} <small>${esc(tx.installment || "à vista")}</small>${describe(tx) ? `<span class="desc">${esc(describe(tx))}</span>` : ""}</span>${money(tx.amount)}</div>`).join("")}</div></details>` : "";
+  const list = (items, label) => items.length ? `<details><summary>${label} (${items.length})</summary><div class="mini-list">${items.map(tx => `<div><span>${esc(tx.date)} · ${esc(tx.merchant)} <small>${esc(tx.installment || "à vista")}</small>${describe(tx) ? `<span class="desc">${esc(describe(tx))}</span>` : ""}</span><span class="mr">${whoChips(tx)}${money(tx.amount)}</span></div>`).join("")}</div></details>` : "";
   return `${head}<section class="card">
     <div class="stats">${totalStat}
       <div class="stat"><span>Compras novas ou avulsas</span><strong>${money(cmp.freshSum)}</strong><small>${plural(cmp.fresh.length, "lançamento", "lançamentos")}</small></div>
@@ -180,6 +227,7 @@ export function renderPessoa(owner) {
       <div class="sub top-gap">${ending.length ? `${plural(ending.length, "compra termina", "compras terminam")} neste mês · ${brl(ending.reduce((s2, x) => s2 + x.a.amount, 0))} a menos no próximo` : "Nenhuma compra termina neste mês."}</div>
     </section>
   </div>
+  ${personHistory(owner, m)}
   <h2>Compras de ${esc(first(owner))} nesta fatura</h2>
   <section class="card items" style="--c:${c}">${p.items.map(({ tx, a }) => {
     const part = installment(tx.installment), shared = Math.abs(a.amount - num(tx.amount)) > 0.005, varied = a.amount - a.dueNow > 0.004;

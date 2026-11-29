@@ -195,6 +195,15 @@ tr.total td { font-weight: 700; border-bottom: 0; }
 .mini-list { display: grid; gap: 2px; margin-top: 6px; font-size: 13px; }
 .mini-list > div { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .mini-list small { color: var(--mute); }
+.mini-list .mr { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.big.sm { font-size: 26px; }
+.big.up { color: var(--bad); } .big.down { color: var(--ok); }
+.chg-sum { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; font-size: 12.5px; font-weight: 700; }
+.chg-sum span { border-radius: 99px; padding: 3px 9px; background: var(--bg); color: var(--mute); }
+.chg-sum .in { background: var(--bad-soft); color: var(--bad); } .chg-sum .out { background: var(--ok-soft); color: var(--ok); }
+details.chg { margin-top: 12px; } details.chg summary { font-weight: 700; font-size: 13.5px; cursor: pointer; }
+details.chg.in summary { color: var(--bad); } details.chg.out summary { color: var(--ok); } details.chg.mid summary { color: var(--warn); }
+.hist { align-items: start; }
 details { margin-top: 10px; }
 
 /* importação */
