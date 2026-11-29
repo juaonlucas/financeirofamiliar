@@ -66,7 +66,7 @@ function comparison(m) {
   const cmp = compareMonths(prevTx, m.transactions);
   const prevOwners = ownerTotals(prevTx, state.owners).people;
   const deltas = m.owners.filter(o => prevOwners[o]?.count).map(o => ({ o, d: m.totals.people[o].total - prevOwners[o].total })).filter(x => Math.abs(x.d) > 0.5);
-  const list = (items, label) => items.length ? `<details><summary>${label} (${items.length})</summary><div class="mini-list">${items.map(tx => `<div><span>${esc(tx.date)} · ${esc(describe(tx) || tx.merchant)} <small>${esc(tx.installment || "à vista")}</small></span>${money(tx.amount)}</div>`).join("")}</div></details>` : "";
+  const list = (items, label) => items.length ? `<details><summary>${label} (${items.length})</summary><div class="mini-list">${items.map(tx => `<div><span>${esc(tx.date)} · ${esc(tx.merchant)} <small>${esc(tx.installment || "à vista")}</small>${describe(tx) ? `<span class="desc">${esc(describe(tx))}</span>` : ""}</span>${money(tx.amount)}</div>`).join("")}</div></details>` : "";
   return `${head}<section class="card">
     <div class="stats">${totalStat}
       <div class="stat"><span>Compras novas ou avulsas</span><strong>${money(cmp.freshSum)}</strong><small>${plural(cmp.fresh.length, "lançamento", "lançamentos")}</small></div>
@@ -129,7 +129,7 @@ function txCard(tx, suggestions) {
   const note = suggestions.find(s => s.note)?.note || describe(tx);
   const ruleable = owners.length && !part && !isFee(tx) && !store.state.rules.some(r => r.merchant === plain(tx.merchant));
   return `<div class="tx ${owners.length ? "done" : ""}">
-    <div><div class="m">${esc(tx.merchant)}</div><div class="meta">${esc(tx.date)} · ${part ? `parcela ${esc(tx.installment)}` : "à vista"}${tx.location ? ` · ${esc(tx.location)}` : ""}${note ? ` · <em>“${esc(note)}”</em>` : ""}</div></div>
+    <div><div class="m">${esc(tx.merchant)}</div>${note ? `<div class="desc">${esc(note)}</div>` : ""}<div class="meta">${esc(tx.date)} · ${part ? `parcela ${esc(tx.installment)}` : "à vista"}${tx.location ? ` · ${esc(tx.location)}` : ""}</div></div>
     <div class="val">${money(tx.amount)}</div>
     ${suggestions.length && !owners.length && canEdit() ? `<div class="hint">💡 ${suggestions.map(s => `${esc(s.label)} <button data-action="assign" data-arg="${tx.id}|${esc(s.owners.join(","))}">${esc(s.owners.map(first).join(" + "))}</button>`).join(" · ")}</div>` : ""}
     ${canEdit() ? `<div class="chips">${store.state.owners.map(o => `<button class="chip ${owners.includes(o) ? "on" : ""}" style="--c:${color(o)}" data-action="pick" data-arg="${tx.id}|${esc(o)}" aria-pressed="${owners.includes(o)}">${avatar(o)}${esc(first(o))}</button>`).join("")}
@@ -184,8 +184,8 @@ export function renderPessoa(owner) {
   <section class="card items" style="--c:${c}">${p.items.map(({ tx, a }) => {
     const part = installment(tx.installment), shared = Math.abs(a.amount - num(tx.amount)) > 0.005, varied = a.amount - a.dueNow > 0.004;
     return `<div class="it ${canEdit() ? "clickable" : ""}" ${canEdit() ? `data-action="edit-tx" data-arg="${tx.id}"` : ""}>
-      <div><strong>${esc(describe(tx) || tx.merchant)}</strong>${part && part.current === part.total ? '<span class="tag end">última parcela</span>' : !part ? '<span class="tag end">à vista</span>' : ""}${shared ? `<span class="tag">sua parte de ${brl(tx.amount)}</span>` : ""}${varied ? `<span class="tag warn">paga ${brl(a.dueNow)} agora</span>` : ""}
-      <div class="sub">${esc(tx.date)}${describe(tx) ? ` · ${esc(tx.merchant)}` : ""}${a.variationNote ? ` · ${esc(a.variationNote)}` : ""}</div></div>
+      <div><strong>${esc(tx.merchant)}</strong>${part && part.current === part.total ? '<span class="tag end">última parcela</span>' : !part ? '<span class="tag end">à vista</span>' : ""}${shared ? `<span class="tag">sua parte de ${brl(tx.amount)}</span>` : ""}${varied ? `<span class="tag warn">paga ${brl(a.dueNow)} agora</span>` : ""}
+      ${describe(tx) ? `<div class="desc">${esc(describe(tx))}</div>` : ""}<div class="sub">${esc(tx.date)}${a.variationNote ? ` · ${esc(a.variationNote)}` : ""}</div></div>
       <div class="money strong">${brl(a.amount)}</div>
       ${part ? `<div class="ibar"><span class="t"><b style="width:${part.current / part.total * 100}%"></b></span>${part.current} de ${part.total}${part.total > part.current ? ` · faltam ${part.total - part.current}` : ""}</div>` : ""}
     </div>`;
@@ -218,7 +218,7 @@ export function renderLancamentos() {
     const a = allocations(tx), part = installment(tx.installment);
     return `<div class="txrow ${canEdit() ? "clickable" : ""}" ${canEdit() ? `data-action="edit-tx" data-arg="${tx.id}"` : ""}>
       <div class="d">${esc(tx.date)}</div>
-      <div class="grow"><strong>${esc(tx.merchant)}</strong> <span class="sub">${part ? esc(tx.installment) : "à vista"}</span><div class="sub">${esc(describe(tx))}${tx.agreement ? ` · cobrar ${esc(tx.agreement.person)} ${brl(tx.agreement.amount)}` : ""}</div></div>
+      <div class="grow"><strong>${esc(tx.merchant)}</strong> <span class="sub">${part ? esc(tx.installment) : "à vista"}</span>${describe(tx) ? `<div class="desc">${esc(describe(tx))}</div>` : ""}${tx.agreement ? `<div class="sub">cobrar ${esc(tx.agreement.person)} ${brl(tx.agreement.amount)}</div>` : ""}</div>
       <div class="who">${a.length ? a.map(x => `<span class="who-chip" style="--c:${color(x.owner)}">${esc(first(x.owner))}</span>`).join("") : '<span class="who-chip unk">sem dono</span>'}</div>
       <div class="money strong">${brl(tx.amount)}</div>
     </div>`;

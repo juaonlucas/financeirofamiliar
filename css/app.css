@@ -16,6 +16,9 @@ button { cursor: pointer; border: 0; background: none; }
 .grow { flex: 1; min-width: 0; }
 .muted, .muted td { color: var(--soft); }
 .sub { color: var(--mute); font-size: 13px; }
+.desc { display: block; font-size: 13px; font-style: italic; color: #475467; margin-top: 1px; overflow-wrap: anywhere; }
+.desc::before { content: "📝 "; font-style: normal; }
+.mini-list .desc { font-size: 12px; }
 .warn-text { color: var(--warn); font-weight: 600; font-size: 13px; }
 .top-gap { margin-top: 14px; }
 .flush { margin-top: 0; }

@@ -16,7 +16,7 @@ export function editTransaction(id) {
       <div class="f2"><label>Data<input id="fDate" value="${esc(tx.date)}" placeholder="DD/MM"></label><label>Parcela<input id="fInst" value="${esc(tx.installment)}" placeholder="01/05"></label></div>
       <label>Nome na fatura<input id="fMerchant" value="${esc(tx.merchant)}"></label>
       <div class="f2"><label>Local<input id="fLocation" value="${esc(tx.location)}"></label><label>Valor<input id="fAmount" type="number" step="0.01" value="${num(tx.amount)}"></label></div>
-      <label>O que é <small>(aparece para a pessoa no lugar do nome da loja)</small><input id="fNote" value="${esc(describe(tx))}" placeholder="Ex.: óculos da Evane, peças do carro"></label>
+      <label>O que é <small>(descrição e lembrete; aparece embaixo do nome da loja, que não muda)</small><textarea id="fNote" rows="2" placeholder="Ex.: óculos da Evane, peças do carro">${esc(describe(tx))}</textarea></label>
       <fieldset><legend>De quem é</legend>
         <div class="chips">${owners.map(o => `<button type="button" class="chip" style="--c:${color(o)}" data-owner="${esc(o)}">${avatar(o)}${esc(first(o))}</button>`).join("")}</div>
         <div id="fRows"></div>
@@ -250,10 +250,12 @@ export async function shareImage(owner) {
   const items = p.items.slice(0, 12);
   for (const { tx, a } of items) {
     y += 52;
-    const part = installment(tx.installment), label = (describe(tx) || tx.merchant).slice(0, 34);
+    const part = installment(tx.installment), label = tx.merchant.slice(0, 34), desc = describe(tx).slice(0, 44);
     ctx.fillStyle = "#141c2f"; ctx.font = "500 32px Segoe UI, sans-serif"; ctx.fillText(label, 70, y);
+    if (desc) { ctx.fillStyle = "#667085"; ctx.font = "italic 400 24px Segoe UI, sans-serif"; ctx.fillText(desc, 70, y + 30); }
     ctx.fillStyle = "#98a2b3"; ctx.font = "400 26px Segoe UI, sans-serif"; ctx.fillText(part ? `${tx.installment}${part.current === part.total ? " · última" : ""}` : "à vista", 640, y);
     ctx.fillStyle = "#141c2f"; ctx.font = "700 32px Segoe UI, sans-serif"; ctx.textAlign = "right"; ctx.fillText(brl(a.amount), 1010, y); ctx.textAlign = "left";
+    if (desc) y += 30;
   }
   if (p.items.length > items.length) { y += 50; ctx.fillStyle = "#667085"; ctx.font = "italic 28px Segoe UI, sans-serif"; ctx.fillText(`+ ${p.items.length - items.length} compras`, 70, y); }
   ctx.fillStyle = "#98a2b3"; ctx.font = "400 24px Segoe UI, sans-serif"; ctx.fillText("Cartão BV · demonstrativo gerado pelo Painel Família", 70, 1300);
