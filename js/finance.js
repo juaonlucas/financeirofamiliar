@@ -240,6 +240,36 @@ export function sortInvoices(invoices) {
   return [...invoices].sort((a, b) => (Number(a.year) - Number(b.year)) || (MONTHS.indexOf(a.month) - MONTHS.indexOf(b.month)));
 }
 
+/** Resumo para o grupo da família: quanto cada pessoa paga no mês, em lista. */
+export function groupMessage({ invoice, totals, owners, statusOf = () => ({}), dueDate, link = "" }) {
+  const money = brl, deadline = new Date(dueDate.getTime() - 864e5).toLocaleDateString("pt-BR");
+  const total = num(invoice.total) || totals.sum;
+  const people = owners.filter(o => totals.people[o] && (totals.people[o].count || Math.abs(totals.people[o].pay) > 0.004));
+  const others = people.filter(o => o !== CARD_PAYER).sort((a, b) => totals.people[b].pay - totals.people[a].pay);
+  const lines = [`💳 *Fatura do cartão · ${invoice.month}/${invoice.year}*`, `Total: *${money(total)}* · vence em ${dueDate.toLocaleDateString("pt-BR")}`, "",
+    `👉 Quanto cada um paga para ${CARD_PAYER} até *${deadline}*:`, ""];
+  for (const o of others) {
+    const p = totals.people[o], extras = [];
+    if (p.pending > 0.004) extras.push(`${money(p.pending)} fica para depois, como combinado`);
+    if (statusOf(o)?.status === "paid") extras.push("✅ já pagou");
+    lines.push(`• *${o}*: ${money(p.pay)}${extras.length ? ` (${extras.join(" · ")})` : ""}`, "");
+  }
+  if (people.includes(CARD_PAYER)) {
+    const p = totals.people[CARD_PAYER];
+    lines.push(`• *${CARD_PAYER}*: ${money(p.pay)} (parte dela${p.covers > 0.004 ? `, já com ${money(p.covers)} que ela cobre` : ""} · junta os repasses e paga o cartão)`, "");
+  }
+  lines.push(totals.unknownCount
+    ? `⚠️ Ainda ${totals.unknownCount === 1 ? "há 1 compra" : `há ${totals.unknownCount} compras`} sem dono (${money(totals.unknown)}). Se alguma for sua, me avise.`
+    : "✅ Todas as compras foram identificadas: não há nenhum valor pendente de identificação.");
+  const paid = round2(people.reduce((sum, o) => sum + totals.people[o].pay, 0));
+  if (!totals.unknownCount && Math.abs(paid - total) < 0.02) lines.push(`✅ A soma de todos dá ${money(paid)}, o valor exato da fatura.`);
+  lines.push(totals.lateFees >= 1 ? `⚠️ Esta fatura veio com ${money(totals.lateFees)} de multa e juros por atraso.` : "✅ Sem multa nem juros nesta fatura.");
+  lines.push(`📌 Mandem até ${deadline}, para a fatura não atrasar.`);
+  if (link) lines.push("", `🔎 Quem quiser conferir as próprias compras: ${link}`);
+  lines.push("", "Qualquer dúvida, é só chamar. 🙏");
+  return lines.join("\n");
+}
+
 export function whatsappMessage({ owner, invoice, person, status, dueDate }) {
   const money = brl, first = owner.split("/")[0];
   const deadline = new Date(dueDate.getTime() - 864e5).toLocaleDateString("pt-BR");

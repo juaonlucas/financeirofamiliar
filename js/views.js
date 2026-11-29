@@ -45,7 +45,8 @@ export function renderMes() {
   </div>
   ${invoice.legacy ? "" : `<div class="section-h"><h2>Quem paga o quê</h2>${canEdit() ? '<button class="link" data-action="new-profile">+ Nova pessoa</button>' : ""}</div>
   <div class="people">${owners.map(o => personCard(o, totals.people[o], status(o))).join("") || '<p class="sub">Ninguém identificado ainda.</p>'}</div>`}
-  ${comparison(m)}`);
+  ${comparison(m)}
+  ${canEdit() && !invoice.legacy ? '<div class="foot-tools"><button class="link" data-action="group-msg">Gerar resumo para o grupo do WhatsApp</button></div>' : ""}`);
 }
 
 function monthTransactions(state, invoice) {

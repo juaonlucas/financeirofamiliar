@@ -1,4 +1,4 @@
-import { allocations, archiveActive, assignOwners, offsetPairs, ownerTotals, paymentStatus, personScope, projection, settleOffsets, splitCents, suggestOwners } from "../js/finance.js";
+import { allocations, archiveActive, assignOwners, groupMessage, offsetPairs, ownerTotals, paymentStatus, personScope, projection, settleOffsets, splitCents, suggestOwners } from "../js/finance.js";
 
 const close = (actual, expected, label) => {
   if (Math.abs(actual - expected) > 0.009) throw new Error(`${label}: esperado ${expected}, recebido ${actual}`);
@@ -86,6 +86,14 @@ ok(settleOffsets(fees) === 2, "Ajusta os dois pares");
 ok(fees[1].owner === "Rosa" && fees[2].owner === "Rosa" && fees[3].owner === "Rosa", "Desconto segue a anuidade; seguro sem dono vai para Rosa");
 ok(!allocations(fees[4]).length && !allocations(fees[5]).length, "Cobrança ou estorno sem par continuam sem dono");
 close(ownerTotals(fees, owners).people.Rosa.total, 0, "Pares somam zero para a Rosa");
+
+// Resumo para o grupo
+{
+  const t = ownerTotals([tx(90, "AMAZON BR", "08/10", 218.99, { owner: "Kauany", payTo: "Rosa" }), tx(91, "LOJA", "", 50, { owner: "Rosa" })], owners);
+  const msg = groupMessage({ invoice: { month: "Novembro", year: 2026, total: 1000 }, totals: t, owners, dueDate: new Date(2026, 11, 1), link: "https://x/" });
+  ok(msg.includes("*Kauany*: R$ 218,99") && msg.includes("até *30/11/2026*"), "Resumo lista cada pessoa com o valor e o prazo");
+  ok(msg.includes("nenhum valor pendente de identificação") && msg.indexOf("*Kauany*") < msg.indexOf("*Rosa*"), "Resumo fala da identificação e deixa a Rosa por último");
+}
 
 // Arquivamento do mês
 archiveActive(state);

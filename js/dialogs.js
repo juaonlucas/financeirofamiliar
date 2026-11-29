@@ -1,5 +1,5 @@
 // Diálogos de edição: lançamento, pagamento, mensagem, perfil, link pessoal, configurações e imagem.
-import { allocations, assignOwners, brl, CARD_PAYER, defaultPayTo, installment, num, round2, splitCents, whatsappMessage } from "./finance.js";
+import { allocations, assignOwners, brl, CARD_PAYER, defaultPayTo, groupMessage, installment, num, round2, splitCents, whatsappMessage } from "./finance.js";
 import { commit, connect, disconnect, getKey, store } from "./store.js";
 import { $, $$, app, avatar, color, describe, esc, first, month, openDialog, settlementTarget, toast } from "./ui.js";
 
@@ -113,6 +113,16 @@ export function editPayment(owner) {
     if (status === "paid") { target.sentAt ||= now; target.verified = true; target.verifiedAt ||= now; target.received = num($("#pReceived").value); target.coveredBy = $("#pCover")?.value || ""; }
     commit(); dialog.close(); toast(status === "paid" ? `${first(owner)}: pagamento registrado` : "Situação atualizada");
   };
+}
+
+/* ------------------------------------------------------------ resumo para o grupo */
+export function groupSummary() {
+  const m = month(), text = groupMessage({ invoice: m.invoice, totals: m.totals, owners: m.owners, statusOf: m.status, dueDate: m.due, link: `${location.origin}/` });
+  openDialog(`
+    <div class="dlg-h"><h3>Resumo para o grupo</h3><button class="x" data-close aria-label="Fechar">×</button></div>
+    <pre class="msg">${esc(text)}</pre>
+    <div class="dlg-actions"><button class="btn primary" id="gCopy">Copiar</button><span class="grow"></span><a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Abrir no WhatsApp</a></div>`);
+  $("#gCopy").onclick = async () => { try { await navigator.clipboard.writeText(text); toast("Resumo copiado"); } catch { toast("Não foi possível copiar"); } };
 }
 
 /* ------------------------------------------------------------ WhatsApp */
