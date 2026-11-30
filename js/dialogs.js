@@ -1,5 +1,5 @@
 // Diálogos de edição: lançamento, pagamento, mensagem, perfil, link pessoal, configurações e imagem.
-import { allocations, assignOwners, brl, CARD_PAYER, defaultPayTo, groupMessage, installment, num, round2, splitCents, whatsappMessage } from "./finance.js";
+import { allocations, assignOwners, brl, CARD_PAYER, defaultPayTo, groupMessage, installment, num, projection, round2, splitCents, whatsappMessage } from "./finance.js";
 import { commit, connect, disconnect, getKey, store } from "./store.js";
 import { $, $$, app, avatar, color, describe, esc, first, month, openDialog, settlementTarget, toast } from "./ui.js";
 
@@ -115,14 +115,102 @@ export function editPayment(owner) {
   };
 }
 
+/* ------------------------------------------------------------ imagens (canvas) */
+function canvasKit(ctx) {
+  const W = 1080, PAD = 60, F = "Segoe UI, Roboto, Helvetica, Arial, sans-serif";
+  const font = (w, size, style = "") => { ctx.font = `${style} ${w} ${size}px ${F}`.trim(); };
+  const fit = (text, max) => { if (ctx.measureText(text).width <= max) return text; let t = text; while (t && ctx.measureText(t + "…").width > max) t = t.slice(0, -1); return t + "…"; };
+  const wrap = (text, max, limit = 3) => {
+    const words = String(text).split(/\s+/), lines = [];
+    let line = "";
+    for (const w of words) { const next = line ? `${line} ${w}` : w; if (ctx.measureText(next).width > max && line) { lines.push(line); line = w; } else line = next; }
+    if (line) lines.push(line);
+    return lines.length > limit ? [...lines.slice(0, limit - 1), fit(lines.slice(limit - 1).join(" "), max)] : lines;
+  };
+  const pill = (text, x, y, bg, fg) => { font(700, 22); const w = ctx.measureText(text).width + 28; ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(x, y - 26, w, 36, 18); ctx.fill(); ctx.fillStyle = fg; ctx.fillText(text, x + 14, y); return w + 10; };
+  return { W, PAD, font, fit, wrap, pill };
+}
+
+async function showImage(canvas, name, title, alt) {
+  const blob = await new Promise(r => canvas.toBlob(r, "image/png"));
+  const url = URL.createObjectURL(blob);
+  const dialog = openDialog(`<div class="dlg-h"><h3>${esc(title)}</h3><button class="x" data-close aria-label="Fechar">×</button></div>
+    <img class="share-preview" src="${url}" alt="${esc(alt)}">
+    <div class="dlg-actions"><a class="btn" href="${url}" download="${esc(name)}">Baixar PNG</a><span class="grow"></span><button class="btn primary" id="imgShare">Compartilhar</button></div>`);
+  $("#imgShare").onclick = async () => {
+    const file = new File([blob], name, { type: "image/png" });
+    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: name }); } catch { /* cancelado */ } }
+    else toast("Use “Baixar PNG” e envie pelo WhatsApp");
+  };
+  dialog.addEventListener("close", () => URL.revokeObjectURL(url), { once: true });
+}
+
+/** Imagem do resumo geral: quanto cada pessoa paga no mês. */
+export async function groupImage() {
+  const m = month(), { totals, owners, invoice } = m, canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
+  const { W, PAD, font, fit, pill } = canvasKit(ctx);
+  const total = num(invoice.total) || totals.sum, deadline = new Date(m.due.getTime() - 864e5).toLocaleDateString("pt-BR");
+  const people = owners.filter(o => totals.people[o] && (totals.people[o].count || Math.abs(totals.people[o].pay) > 0.004));
+  const list = [...people.filter(o => o !== CARD_PAYER).sort((a, b) => totals.people[b].pay - totals.people[a].pay), ...people.filter(o => o === CARD_PAYER)];
+  const paidSum = round2(people.reduce((s, o) => s + totals.people[o].pay, 0));
+  const checks = [
+    totals.unknownCount ? ["warn", `${totals.unknownCount} ${totals.unknownCount === 1 ? "compra" : "compras"} sem dono (${brl(totals.unknown)}) em identificação`] : ["ok", "Todas as compras foram identificadas"],
+    ...(!totals.unknownCount && Math.abs(paidSum - total) < 0.02 ? [["ok", `A soma de todos dá ${brl(paidSum)}, o valor exato da fatura`]] : []),
+    totals.lateFees >= 1 ? ["warn", `${brl(totals.lateFees)} de multa e juros por atraso`] : ["ok", "Sem multa nem juros nesta fatura"],
+  ];
+  const ROW = 128, TOP = 400, cardH = 90 + list.length * ROW + 20;
+  canvas.width = W; canvas.height = TOP - 20 + cardH + 60 + checks.length * 56 + 20 + 96 + 110;
+
+  ctx.fillStyle = "#f3f5fa"; ctx.fillRect(0, 0, W, canvas.height);
+  ctx.fillStyle = "#13285c"; ctx.fillRect(0, 0, W, 330);
+  ctx.fillStyle = "#315ee7"; ctx.fillRect(0, 330, W, 12);
+  font(600, 28); ctx.fillStyle = "#b9c5e6"; ctx.fillText("RESUMO DA FATURA · CARTÃO BV", PAD, 92);
+  font(700, 72); ctx.fillStyle = "#fff"; ctx.fillText(`${invoice.month} ${invoice.year}`, PAD, 182);
+  font(400, 32); ctx.fillStyle = "#dfe6fb"; ctx.fillText(`Total ${brl(total)} · vence em ${m.due.toLocaleDateString("pt-BR")}`, PAD, 250);
+
+  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(PAD, TOP - 20, W - 2 * PAD, cardH, 28); ctx.fill();
+  font(700, 26); ctx.fillStyle = "#667085"; ctx.fillText(`QUANTO CADA UM PAGA PARA ${CARD_PAYER.toUpperCase()} ATÉ ${deadline}`, PAD + 40, TOP + 36);
+  let y = TOP + 70;
+  list.forEach((o, k) => {
+    const p = totals.people[o], c = color(o), st = m.status(o), cy = y + ROW / 2 - 6;
+    if (k) { ctx.fillStyle = "#e6e9f0"; ctx.fillRect(PAD + 40, y, W - 2 * PAD - 80, 2); }
+    ctx.fillStyle = c; ctx.beginPath(); ctx.arc(PAD + 78, cy, 34, 0, Math.PI * 2); ctx.fill();
+    font(800, 30); ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText(first(o).slice(0, 1).toUpperCase(), PAD + 78, cy + 11); ctx.textAlign = "left";
+    font(700, 36); ctx.fillStyle = "#141c2f"; ctx.fillText(fit(o, 430), PAD + 136, cy - 4);
+    font(400, 24); ctx.fillStyle = "#667085";
+    const sub = o === CARD_PAYER ? "parte dela · paga o cartão" : `${p.count} ${p.count === 1 ? "compra" : "compras"}${p.pending > 0.004 ? ` · ${brl(p.pending)} fica para depois` : ""}`;
+    ctx.fillText(sub, PAD + 136, cy + 32);
+    if (st.status === "paid") pill("✓ pagou", PAD + 136 + ctx.measureText(sub).width + 14, cy + 33, "#e7f6ee", "#14804a");
+    ctx.fillStyle = "#e6e9f0"; ctx.beginPath(); ctx.roundRect(W - PAD - 290, cy + 22, 250, 10, 5); ctx.fill();
+    ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(W - PAD - 290, cy + 22, Math.max(6, 250 * Math.min(1, p.pay / total)), 10, 5); ctx.fill();
+    ctx.textAlign = "right"; font(800, 40); ctx.fillStyle = "#141c2f"; ctx.fillText(brl(p.pay), W - PAD - 40, cy + 2); ctx.textAlign = "left";
+    y += ROW;
+  });
+
+  y = TOP - 20 + cardH + 60;
+  for (const [kind, text] of checks) {
+    ctx.fillStyle = kind === "ok" ? "#14804a" : "#a15c00"; ctx.beginPath(); ctx.arc(PAD + 18, y - 9, 16, 0, Math.PI * 2); ctx.fill();
+    font(800, 20); ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText(kind === "ok" ? "✓" : "!", PAD + 18, y - 2); ctx.textAlign = "left";
+    font(600, 28); ctx.fillStyle = "#344054"; ctx.fillText(text, PAD + 52, y);
+    y += 56;
+  }
+  y += 20;
+  ctx.fillStyle = "#13285c"; ctx.beginPath(); ctx.roundRect(PAD, y, W - 2 * PAD, 96, 24); ctx.fill();
+  font(600, 28); ctx.fillStyle = "#dfe6fb"; ctx.fillText(`Total da fatura · vence em ${m.due.toLocaleDateString("pt-BR")}`, PAD + 40, y + 59);
+  ctx.textAlign = "right"; font(800, 36); ctx.fillStyle = "#fff"; ctx.fillText(brl(total), W - PAD - 40, y + 62); ctx.textAlign = "left";
+  font(400, 22); ctx.fillStyle = "#98a2b3"; ctx.fillText(`Painel Família · gerado em ${new Date().toLocaleDateString("pt-BR")} · ${location.host}`, PAD, y + 150);
+  await showImage(canvas, `resumo-${invoice.month}-${invoice.year}.png`, "Imagem do resumo", `Resumo da fatura de ${invoice.month}`);
+}
+
 /* ------------------------------------------------------------ resumo para o grupo */
 export function groupSummary() {
   const m = month(), text = groupMessage({ invoice: m.invoice, totals: m.totals, owners: m.owners, statusOf: m.status, dueDate: m.due, link: `${location.origin}/` });
   openDialog(`
     <div class="dlg-h"><h3>Resumo para o grupo</h3><button class="x" data-close aria-label="Fechar">×</button></div>
     <pre class="msg">${esc(text)}</pre>
-    <div class="dlg-actions"><button class="btn primary" id="gCopy">Copiar</button><span class="grow"></span><a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Abrir no WhatsApp</a></div>`);
+    <div class="dlg-actions"><button class="btn primary" id="gCopy">Copiar</button><button class="btn" id="gImg">Imagem do resumo</button><span class="grow"></span><a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Abrir no WhatsApp</a></div>`);
   $("#gCopy").onclick = async () => { try { await navigator.clipboard.writeText(text); toast("Resumo copiado"); } catch { toast("Não foi possível copiar"); } };
+  $("#gImg").onclick = () => groupImage();
 }
 
 /* ------------------------------------------------------------ WhatsApp */
@@ -243,41 +331,70 @@ export function settings() {
 /* ------------------------------------------------------------ imagem 1080×1350 */
 export async function shareImage(owner) {
   const m = month(), p = m.totals.people[owner], c = color(owner), canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
-  canvas.width = 1080; canvas.height = 1350;
-  ctx.fillStyle = "#f3f5fa"; ctx.fillRect(0, 0, 1080, 1350);
-  ctx.fillStyle = "#13285c"; ctx.fillRect(0, 0, 1080, 300);
-  ctx.fillStyle = c; ctx.fillRect(0, 300, 1080, 10);
-  ctx.fillStyle = "#b9c5e6"; ctx.font = "600 30px Segoe UI, sans-serif"; ctx.fillText(`PAINEL FAMÍLIA · ${m.invoice.month.toUpperCase()} ${m.invoice.year}`, 70, 90);
-  ctx.fillStyle = "#fff"; ctx.font = "700 64px Segoe UI, sans-serif"; ctx.fillText(owner, 70, 175);
-  ctx.font = "400 32px Segoe UI, sans-serif"; ctx.fillStyle = "#dfe6fb";
+  const { W, PAD, font, fit, wrap, pill } = canvasKit(ctx);
   const deadline = new Date(m.due.getTime() - 864e5).toLocaleDateString("pt-BR");
-  ctx.fillText(owner === CARD_PAYER ? `Fatura vence em ${m.due.toLocaleDateString("pt-BR")}` : `Pagar para ${CARD_PAYER} até ${deadline}`, 70, 240);
-  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(60, 350, 960, 190, 28); ctx.fill();
-  ctx.fillStyle = "#667085"; ctx.font = "600 28px Segoe UI, sans-serif"; ctx.fillText("VALOR A PAGAR", 100, 410);
-  ctx.fillStyle = "#141c2f"; ctx.font = "800 88px Segoe UI, sans-serif"; ctx.fillText(brl(p.pay), 100, 505);
-  let y = 610;
-  ctx.fillStyle = "#667085"; ctx.font = "600 28px Segoe UI, sans-serif"; ctx.fillText("COMPRAS", 70, y); y += 30;
-  const items = p.items.slice(0, 12);
-  for (const { tx, a } of items) {
-    y += 52;
-    const part = installment(tx.installment), label = tx.merchant.slice(0, 34), desc = describe(tx).slice(0, 44);
-    ctx.fillStyle = "#141c2f"; ctx.font = "500 32px Segoe UI, sans-serif"; ctx.fillText(label, 70, y);
-    if (desc) { ctx.fillStyle = "#667085"; ctx.font = "italic 400 24px Segoe UI, sans-serif"; ctx.fillText(desc, 70, y + 30); }
-    ctx.fillStyle = "#98a2b3"; ctx.font = "400 26px Segoe UI, sans-serif"; ctx.fillText(part ? `${tx.installment}${part.current === part.total ? " · última" : ""}` : "à vista", 640, y);
-    ctx.fillStyle = "#141c2f"; ctx.font = "700 32px Segoe UI, sans-serif"; ctx.textAlign = "right"; ctx.fillText(brl(a.amount), 1010, y); ctx.textAlign = "left";
-    if (desc) y += 30;
+  const next = projection(m.transactions, owner)[0] || 0;
+  const ending = p.items.filter(({ tx }) => { const part = installment(tx.installment); return part && part.current === part.total; });
+
+  // 1ª passada: mede cada compra (nome, descrição e linha de detalhes)
+  const rows = p.items.map(({ tx, a }) => {
+    font(700, 32); const name = fit(tx.merchant, 640);
+    font(400, 25, "italic"); const desc = describe(tx) ? wrap(describe(tx), 820, 3) : [];
+    return { tx, a, name, desc, h: 128 + desc.length * 34 };
+  });
+  const TOP = 720, listH = rows.reduce((s, r) => s + r.h, 0) + Math.max(0, rows.length - 1) * 14;
+  canvas.width = W; canvas.height = TOP + listH + 300;
+
+  // fundo e cabeçalho
+  ctx.fillStyle = "#f3f5fa"; ctx.fillRect(0, 0, W, canvas.height);
+  ctx.fillStyle = "#13285c"; ctx.fillRect(0, 0, W, 330);
+  ctx.fillStyle = c; ctx.fillRect(0, 330, W, 12);
+  font(600, 28); ctx.fillStyle = "#b9c5e6"; ctx.fillText(`DEMONSTRATIVO · CARTÃO BV · ${m.invoice.month.toUpperCase()} ${m.invoice.year}`, PAD, 92);
+  font(700, 72); ctx.fillStyle = "#fff"; ctx.fillText(fit(owner, W - 2 * PAD), PAD, 182);
+  font(400, 32); ctx.fillStyle = "#dfe6fb";
+  ctx.fillText(owner === CARD_PAYER ? `Paga a fatura do cartão até ${m.due.toLocaleDateString("pt-BR")}` : `Pagar para ${CARD_PAYER} até ${deadline}`, PAD, 250);
+
+  // cartão do valor
+  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(PAD, 380, W - 2 * PAD, 260, 28); ctx.fill();
+  font(600, 26); ctx.fillStyle = "#667085"; ctx.fillText("VALOR A PAGAR", PAD + 40, 440);
+  font(800, 96); ctx.fillStyle = "#141c2f"; ctx.fillText(brl(p.pay), PAD + 40, 540);
+  let px = PAD + 40;
+  px += pill(`${p.items.length} ${p.items.length === 1 ? "compra" : "compras"}`, px, 600, "#eef1f6", "#344054");
+  if (ending.length) px += pill(`${ending.length} ${ending.length === 1 ? "termina" : "terminam"} neste mês`, px, 600, "#e7f6ee", "#14804a");
+  px += pill(`próximo mês: ${brl(next)}`, px, 600, "#eaf0ff", "#315ee7");
+  if (p.pending > 0.004) pill(`${brl(p.pending)} fica para depois`, px, 600, "#fff3df", "#a15c00");
+
+  // compras
+  let y = TOP;
+  font(700, 26); ctx.fillStyle = "#667085"; ctx.fillText("TODAS AS COMPRAS DESTA FATURA", PAD, y - 18);
+  for (const r of rows) {
+    const { tx, a } = r, part = installment(tx.installment), shared = Math.abs(a.amount - num(tx.amount)) > 0.005, varied = a.amount - a.dueNow > 0.004;
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(PAD, y, W - 2 * PAD, r.h, 20); ctx.fill();
+    ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(PAD, y, 10, r.h, [20, 0, 0, 20]); ctx.fill();
+    const x = PAD + 40;
+    font(700, 32); ctx.fillStyle = "#141c2f"; ctx.fillText(r.name, x, y + 50);
+    ctx.textAlign = "right"; font(800, 34); ctx.fillText(brl(a.amount), W - PAD - 30, y + 50); ctx.textAlign = "left";
+    let ly = y + 50;
+    font(400, 25, "italic"); ctx.fillStyle = "#475467";
+    for (const line of r.desc) { ly += 34; ctx.fillText(line, x, ly); }
+    ly += 46;
+    font(400, 24); ctx.fillStyle = "#667085";
+    const meta = `${tx.date}${part ? ` · parcela ${part.current} de ${part.total}${part.total > part.current ? ` · faltam ${part.total - part.current}` : ""}` : " · à vista"}`;
+    ctx.fillText(meta, x, ly);
+    let tx2 = x + ctx.measureText(meta).width + 18;
+    if (part) { ctx.fillStyle = "#e6e9f0"; ctx.beginPath(); ctx.roundRect(tx2, ly - 14, 120, 10, 5); ctx.fill(); ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(tx2, ly - 14, 120 * part.current / part.total, 10, 5); ctx.fill(); tx2 += 138; }
+    if (part && part.current === part.total) tx2 += pill("última parcela", tx2, ly + 4, "#e7f6ee", "#14804a");
+    if (shared) tx2 += pill(`sua parte de ${brl(tx.amount)}`, tx2, ly + 4, "#eef1f6", "#344054");
+    if (varied) pill(`paga ${brl(a.dueNow)} agora`, tx2, ly + 4, "#fff3df", "#a15c00");
+    y += r.h + 14;
   }
-  if (p.items.length > items.length) { y += 50; ctx.fillStyle = "#667085"; ctx.font = "italic 28px Segoe UI, sans-serif"; ctx.fillText(`+ ${p.items.length - items.length} compras`, 70, y); }
-  ctx.fillStyle = "#98a2b3"; ctx.font = "400 24px Segoe UI, sans-serif"; ctx.fillText("Cartão BV · demonstrativo gerado pelo Painel Família", 70, 1300);
-  const blob = await new Promise(r => canvas.toBlob(r, "image/png"));
-  const url = URL.createObjectURL(blob), name = `demonstrativo-${owner.replace(/\W+/g, "-")}-${m.invoice.month}.png`;
-  const dialog = openDialog(`<div class="dlg-h"><h3>Imagem para ${esc(first(owner))}</h3><button class="x" data-close aria-label="Fechar">×</button></div>
-    <img class="share-preview" src="${url}" alt="Demonstrativo de ${esc(owner)}">
-    <div class="dlg-actions"><a class="btn" href="${url}" download="${esc(name)}">Baixar PNG</a><span class="grow"></span><button class="btn primary" id="imgShare">Compartilhar</button></div>`);
-  $("#imgShare").onclick = async () => {
-    const file = new File([blob], name, { type: "image/png" });
-    if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: name }); } catch { /* cancelado */ } }
-    else toast("Use “Baixar PNG” e envie pelo WhatsApp");
-  };
-  dialog.addEventListener("close", () => URL.revokeObjectURL(url), { once: true });
+
+  // totais e rodapé
+  y += 26;
+  ctx.fillStyle = "#13285c"; ctx.beginPath(); ctx.roundRect(PAD, y, W - 2 * PAD, 120, 24); ctx.fill();
+  font(600, 28); ctx.fillStyle = "#dfe6fb"; ctx.fillText(p.pending > 0.004 ? `Total ${brl(p.total)} · ${brl(p.pending)} fica para depois` : `Total das ${p.items.length} compras`, PAD + 40, y + 72);
+  ctx.textAlign = "right"; font(800, 44); ctx.fillStyle = "#fff"; ctx.fillText(brl(p.pay), W - PAD - 40, y + 76); ctx.textAlign = "left";
+  font(400, 22); ctx.fillStyle = "#98a2b3";
+  ctx.fillText(`Painel Família · gerado em ${new Date().toLocaleDateString("pt-BR")} · ${location.host}`, PAD, y + 180);
+  await showImage(canvas, `demonstrativo-${owner.replace(/\W+/g, "-")}-${m.invoice.month}.png`, `Imagem para ${first(owner)}`, `Demonstrativo de ${owner}`);
 }
