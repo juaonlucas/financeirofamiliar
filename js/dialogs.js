@@ -1,7 +1,7 @@
 // Diálogos de edição: lançamento, pagamento, mensagem, perfil, link pessoal, configurações e imagem.
 import { allocations, assignOwners, brl, CARD_PAYER, defaultPayTo, groupMessage, installment, num, projection, round2, splitCents, whatsappMessage } from "./finance.js";
 import { commit, connect, disconnect, getKey, store } from "./store.js";
-import { $, $$, app, avatar, color, describe, esc, first, month, openDialog, settlementTarget, toast } from "./ui.js";
+import { $, $$, app, avatar, color, describe, esc, first, month, openDialog, settlementTarget, slug, toast } from "./ui.js";
 
 /* ------------------------------------------------------------ lançamento */
 export function editTransaction(id) {
@@ -131,6 +131,28 @@ function canvasKit(ctx) {
   return { W, PAD, font, fit, wrap, pill };
 }
 
+/** Foto de perfil (assets/rostos/<nome>.png); null quando a pessoa não tem foto. */
+const loadFace = owner => new Promise(resolve => {
+  const img = new Image();
+  img.onload = () => resolve(img); img.onerror = () => resolve(null);
+  img.src = `assets/rostos/${slug(owner)}.png`;
+});
+
+/** Desenha a foto redonda com anel na cor da pessoa (ou a inicial, sem foto). */
+function drawFace(ctx, img, owner, cx, cy, r) {
+  ctx.fillStyle = color(owner); ctx.beginPath(); ctx.arc(cx, cy, r + 5, 0, Math.PI * 2); ctx.fill();
+  if (img) {
+    const side = Math.min(img.naturalWidth, img.naturalHeight), sx = (img.naturalWidth - side) / 2, sy = (img.naturalHeight - side) / 2;
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = "#fff"; ctx.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+    ctx.drawImage(img, sx, sy, side, side, cx - r, cy - r, 2 * r, 2 * r);
+    ctx.restore();
+  } else {
+    ctx.font = `800 ${Math.round(r * 0.9)}px Segoe UI, Roboto, Helvetica, Arial, sans-serif`; ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+    ctx.fillText(first(owner).slice(0, 1).toUpperCase(), cx, cy + r * 0.32); ctx.textAlign = "left";
+  }
+}
+
 async function showImage(canvas, name, title, alt) {
   const blob = await new Promise(r => canvas.toBlob(r, "image/png"));
   const url = URL.createObjectURL(blob);
@@ -158,6 +180,7 @@ export async function groupImage() {
     ...(!totals.unknownCount && Math.abs(paidSum - total) < 0.02 ? [["ok", `A soma de todos dá ${brl(paidSum)}, o valor exato da fatura`]] : []),
     totals.lateFees >= 1 ? ["warn", `${brl(totals.lateFees)} de multa e juros por atraso`] : ["ok", "Sem multa nem juros nesta fatura"],
   ];
+  const faces = Object.fromEntries(await Promise.all(list.map(async o => [o, await loadFace(o)])));
   const ROW = 128, TOP = 400, cardH = 90 + list.length * ROW + 20;
   canvas.width = W; canvas.height = TOP - 20 + cardH + 60 + checks.length * 56 + 20 + 96 + 110;
 
@@ -174,13 +197,12 @@ export async function groupImage() {
   list.forEach((o, k) => {
     const p = totals.people[o], c = color(o), st = m.status(o), cy = y + ROW / 2 - 6;
     if (k) { ctx.fillStyle = "#e6e9f0"; ctx.fillRect(PAD + 40, y, W - 2 * PAD - 80, 2); }
-    ctx.fillStyle = c; ctx.beginPath(); ctx.arc(PAD + 78, cy, 34, 0, Math.PI * 2); ctx.fill();
-    font(800, 30); ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText(first(o).slice(0, 1).toUpperCase(), PAD + 78, cy + 11); ctx.textAlign = "left";
-    font(700, 36); ctx.fillStyle = "#141c2f"; ctx.fillText(fit(o, 430), PAD + 136, cy - 4);
+    drawFace(ctx, faces[o], o, PAD + 82, cy, 40);
+    font(700, 36); ctx.fillStyle = "#141c2f"; ctx.fillText(fit(o, 430), PAD + 148, cy - 4);
     font(400, 24); ctx.fillStyle = "#667085";
     const sub = o === CARD_PAYER ? "parte dela · paga o cartão" : `${p.count} ${p.count === 1 ? "compra" : "compras"}${p.pending > 0.004 ? ` · ${brl(p.pending)} fica para depois` : ""}`;
-    ctx.fillText(sub, PAD + 136, cy + 32);
-    if (st.status === "paid") pill("✓ pagou", PAD + 136 + ctx.measureText(sub).width + 14, cy + 33, "#e7f6ee", "#14804a");
+    ctx.fillText(sub, PAD + 148, cy + 32);
+    if (st.status === "paid") pill("✓ pagou", PAD + 148 + ctx.measureText(sub).width + 14, cy + 33, "#e7f6ee", "#14804a");
     ctx.fillStyle = "#e6e9f0"; ctx.beginPath(); ctx.roundRect(W - PAD - 290, cy + 22, 250, 10, 5); ctx.fill();
     ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(W - PAD - 290, cy + 22, Math.max(6, 250 * Math.min(1, p.pay / total)), 10, 5); ctx.fill();
     ctx.textAlign = "right"; font(800, 40); ctx.fillStyle = "#141c2f"; ctx.fillText(brl(p.pay), W - PAD - 40, cy + 2); ctx.textAlign = "left";
