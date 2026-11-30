@@ -364,27 +364,32 @@ export async function shareImage(owner) {
     font(400, 25, "italic"); const desc = describe(tx) ? wrap(describe(tx), 820, 3) : [];
     return { tx, a, name, desc, h: 128 + desc.length * 34 };
   });
-  const TOP = 720, listH = rows.reduce((s, r) => s + r.h, 0) + Math.max(0, rows.length - 1) * 14;
+  const face = await loadFace(owner);
+  const TOP = 850, listH = rows.reduce((s, r) => s + r.h, 0) + Math.max(0, rows.length - 1) * 14;
   canvas.width = W; canvas.height = TOP + listH + 300;
 
   // fundo e cabeçalho
   ctx.fillStyle = "#f3f5fa"; ctx.fillRect(0, 0, W, canvas.height);
-  ctx.fillStyle = "#13285c"; ctx.fillRect(0, 0, W, 330);
-  ctx.fillStyle = c; ctx.fillRect(0, 330, W, 12);
-  font(600, 28); ctx.fillStyle = "#b9c5e6"; ctx.fillText(`DEMONSTRATIVO · CARTÃO BV · ${m.invoice.month.toUpperCase()} ${m.invoice.year}`, PAD, 92);
-  font(700, 72); ctx.fillStyle = "#fff"; ctx.fillText(fit(owner, W - 2 * PAD), PAD, 182);
+  ctx.fillStyle = "#13285c"; ctx.fillRect(0, 0, W, 440);
+  ctx.fillStyle = c; ctx.fillRect(0, 440, W, 12);
+  font(600, 28); ctx.fillStyle = "#b9c5e6"; ctx.fillText(`DEMONSTRATIVO · CARTÃO BV · ${m.invoice.month.toUpperCase()} ${m.invoice.year}`, PAD, 84);
+  drawFace(ctx, face, owner, PAD + 115, 262, 115);
+  const nx = PAD + 290;
+  let size = 100; font(800, size); while (size > 56 && ctx.measureText(owner).width > W - nx - PAD) font(800, --size);
+  ctx.fillStyle = "#fff"; ctx.fillText(fit(owner, W - nx - PAD), nx, 262);
   font(400, 32); ctx.fillStyle = "#dfe6fb";
-  ctx.fillText(owner === CARD_PAYER ? `Paga a fatura do cartão até ${m.due.toLocaleDateString("pt-BR")}` : `Pagar para ${CARD_PAYER} até ${deadline}`, PAD, 250);
+  ctx.fillText(owner === CARD_PAYER ? `Paga a fatura até ${m.due.toLocaleDateString("pt-BR")}` : `Pagar para ${CARD_PAYER} até ${deadline}`, nx, 322);
 
   // cartão do valor
-  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(PAD, 380, W - 2 * PAD, 260, 28); ctx.fill();
-  font(600, 26); ctx.fillStyle = "#667085"; ctx.fillText("VALOR A PAGAR", PAD + 40, 440);
-  font(800, 96); ctx.fillStyle = "#141c2f"; ctx.fillText(brl(p.pay), PAD + 40, 540);
-  let px = PAD + 40;
-  px += pill(`${p.items.length} ${p.items.length === 1 ? "compra" : "compras"}`, px, 600, "#eef1f6", "#344054");
-  if (ending.length) px += pill(`${ending.length} ${ending.length === 1 ? "termina" : "terminam"} neste mês`, px, 600, "#e7f6ee", "#14804a");
-  px += pill(`próximo mês: ${brl(next)}`, px, 600, "#eaf0ff", "#315ee7");
-  if (p.pending > 0.004) pill(`${brl(p.pending)} fica para depois`, px, 600, "#fff3df", "#a15c00");
+  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(PAD, 500, W - 2 * PAD, 290, 28); ctx.fill();
+  ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(PAD, 500, 14, 290, [28, 0, 0, 28]); ctx.fill();
+  font(700, 28); ctx.fillStyle = "#667085"; ctx.fillText("VALOR A PAGAR", PAD + 44, 562);
+  font(800, 128); ctx.fillStyle = "#141c2f"; ctx.fillText(brl(p.pay), PAD + 40, 690);
+  let px = PAD + 44;
+  px += pill(`${p.items.length} ${p.items.length === 1 ? "compra" : "compras"}`, px, 752, "#eef1f6", "#344054");
+  if (ending.length) px += pill(`${ending.length} ${ending.length === 1 ? "termina" : "terminam"} neste mês`, px, 752, "#e7f6ee", "#14804a");
+  px += pill(`próximo mês: ${brl(next)}`, px, 752, "#eaf0ff", "#315ee7");
+  if (p.pending > 0.004) pill(`${brl(p.pending)} fica para depois`, px, 752, "#fff3df", "#a15c00");
 
   // compras
   let y = TOP;
