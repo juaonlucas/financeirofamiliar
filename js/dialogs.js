@@ -1,5 +1,5 @@
 // Diálogos de edição: lançamento, pagamento, mensagem, perfil, link pessoal, configurações e imagem.
-import { allocations, assignOwners, brl, CARD_PAYER, defaultPayTo, groupMessage, installment, num, projection, round2, splitCents, whatsappMessage } from "./finance.js";
+import { allocations, assignOwners, brl, CARD_PAYER, defaultPayTo, groupMessage, installment, num, projection, round2, splitCents, unclaimed, unclaimedMessage, whatsappMessage } from "./finance.js";
 import { commit, connect, disconnect, getKey, store } from "./store.js";
 import { $, $$, app, avatar, color, describe, esc, first, month, openDialog, settlementTarget, slug, toast } from "./ui.js";
 
@@ -233,6 +233,18 @@ export function groupSummary() {
     <div class="dlg-actions"><button class="btn primary" id="gCopy">Copiar</button><button class="btn" id="gImg">Imagem do resumo</button><span class="grow"></span><a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Abrir no WhatsApp</a></div>`);
   $("#gCopy").onclick = async () => { try { await navigator.clipboard.writeText(text); toast("Resumo copiado"); } catch { toast("Não foi possível copiar"); } };
   $("#gImg").onclick = () => groupImage();
+}
+
+/** Lista das compras sem dono, para a família responder no grupo quais são de cada um. */
+export function unclaimedSummary() {
+  const m = month(), items = unclaimed(m.transactions);
+  if (!items.length) return toast("Não há compras sem dono");
+  const text = unclaimedMessage({ invoice: m.invoice, items, link: `${location.origin}/` });
+  openDialog(`
+    <div class="dlg-h"><h3>Compras sem dono</h3><button class="x" data-close aria-label="Fechar">×</button></div>
+    <pre class="msg">${esc(text)}</pre>
+    <div class="dlg-actions"><button class="btn primary" id="uCopy">Copiar</button><span class="grow"></span><a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Abrir no WhatsApp</a></div>`);
+  $("#uCopy").onclick = async () => { try { await navigator.clipboard.writeText(text); toast("Lista copiada: é só colar no grupo"); } catch { toast("Não foi possível copiar"); } };
 }
 
 /* ------------------------------------------------------------ WhatsApp */

@@ -1,4 +1,4 @@
-import { allocations, archiveActive, assignOwners, groupMessage, offsetPairs, ownerTotals, paymentStatus, personScope, projection, settleOffsets, splitCents, suggestOwners } from "../js/finance.js";
+import { allocations, archiveActive, assignOwners, groupMessage, offsetPairs, ownerTotals, paymentStatus, personScope, projection, settleOffsets, splitCents, suggestOwners, unclaimed, unclaimedMessage } from "../js/finance.js";
 
 const close = (actual, expected, label) => {
   if (Math.abs(actual - expected) > 0.009) throw new Error(`${label}: esperado ${expected}, recebido ${actual}`);
@@ -93,6 +93,15 @@ close(ownerTotals(fees, owners).people.Rosa.total, 0, "Pares somam zero para a R
   const msg = groupMessage({ invoice: { month: "Novembro", year: 2026, total: 1000 }, totals: t, owners, dueDate: new Date(2026, 11, 1), link: "https://x/" });
   ok(msg.includes("*Kauany*: R$ 218,99") && msg.includes("até *30/11/2026*"), "Resumo lista cada pessoa com o valor e o prazo");
   ok(msg.includes("nenhum valor pendente de identificação") && msg.indexOf("*Kauany*") < msg.indexOf("*Rosa*"), "Resumo fala da identificação e deixa a Rosa por último");
+}
+
+// Lista das compras sem dono para o grupo
+{
+  const items = unclaimed([tx(1, "MP*LOJA A", "01/04", 50), tx(2, "LOJA B", "", 30, { owner: "Rosa" }), tx(3, "ANUIDADE DIFERENCIADA", "", 9.9), tx(4, "MP*MP", "", 7.58, { location: "OSASCO" }), tx(5, "NVE*GeneralMotors", "", -16.65)]);
+  ok(items.map(t => t.id).join() === "1,4,5", "Só entram compras sem dono, sem as tarifas do cartão");
+  const msg = unclaimedMessage({ invoice: { month: "Janeiro", year: 2027 }, items });
+  ok(msg.includes("\n\n\n*1. LOJA A*\n💰 R$ 50,00 por mês · parcela 1 de 4\n🧾 Compra de uns R$ 200,00 no total\n📅 01/10 · Maceió\n\n\n*2. Mercado Pago"), "Uma informação por linha e espaço entre as compras");
+  ok(!msg.includes("Osasco") && msg.includes("R$ 16,65 de volta") && msg.includes("3 compras sem dono · *R$ 40,93*"), "Esconde a sede do Mercado Pago, explica estorno e soma");
 }
 
 // Arquivamento do mês

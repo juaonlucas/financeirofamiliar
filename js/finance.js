@@ -270,6 +270,32 @@ export function groupMessage({ invoice, totals, owners, statusOf = () => ({}), d
   return lines.join("\n");
 }
 
+/** Compras que alguém da família precisa reconhecer: sem dono, fora tarifas do cartão e pares que se anulam. */
+export function unclaimed(transactions) {
+  const offset = new Set(offsetPairs(transactions).flatMap(p => [p.charge.id, p.credit.id]));
+  return transactions.filter(tx => !allocations(tx).length && !isFee(tx) && !offset.has(tx.id));
+}
+
+const CITIES = { MACEIO: "Maceió", "SAO PAULO": "São Paulo" };
+const shopName = tx => { const n = String(tx.merchant).replace(/^(MP|EC|NVE)\s*\*\s*/i, "").trim().toUpperCase(); return !n || n === "MP" ? "Mercado Pago (sem nome da loja)" : n; };
+/** Lista numerada das compras sem dono, uma informação por linha e um espaço entre as compras. */
+export function unclaimedMessage({ invoice, items, link = "" }) {
+  const sum = round2(items.reduce((s, tx) => s + num(tx.amount), 0)), one = items.length === 1;
+  const lines = [`🔎 *De quem ${one ? "é esta compra" : "são estas compras"}?*`, `Cartão BV · fatura de ${invoice.month}/${invoice.year}`,
+    `${one ? "1 compra" : `${items.length} compras`} sem dono · *${brl(sum)}*`, "", "👉 Se alguma for sua, responda com o *número e o nome*.", `Exemplo: _“${Math.min(3, items.length)}, ${shopName(items[Math.min(3, items.length) - 1])}, é minha”_`];
+  items.forEach((tx, k) => {
+    // "MP*" é o prefixo do Mercado Pago; Osasco é a sede dele, não o lugar da compra.
+    const mp = /^MP\s*\*/i.test(tx.merchant), name = shopName(tx);
+    const part = installment(tx.installment), city = String(tx.location || "").trim().toUpperCase(), amount = num(tx.amount);
+    lines.push("", "", `*${k + 1}. ${name}*`,
+      amount < 0 ? `💰 ${brl(-amount)} de volta (estorno)` : `💰 ${brl(amount)}${part ? ` por mês · parcela ${part.current} de ${part.total}` : " à vista"}`);
+    if (part && amount > 0) lines.push(`🧾 Compra de uns ${brl(amount * part.total)} no total`);
+    lines.push(`📅 ${tx.date}${city && !(mp && city === "OSASCO") ? ` · ${CITIES[city] || city.toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase())}` : ""}`);
+  });
+  if (link) lines.push("", "", `Ver no painel: ${link}`);
+  return lines.join("\n");
+}
+
 export function whatsappMessage({ owner, invoice, person, status, dueDate }) {
   const money = brl, first = owner.split("/")[0];
   const deadline = new Date(dueDate.getTime() - 864e5).toLocaleDateString("pt-BR");

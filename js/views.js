@@ -1,5 +1,5 @@
 // Telas do painel. Cada função desenha em #view; as ações usam data-action (tratadas em main.js).
-import { allocations, brl, compareMonths, offsetPairs, installment, isFee, isLateFee, monthOffsetLabel, ownerTotals, plain, projection, round2, sortInvoices, splitCents, suggestOwners, historyTransactions, num, CARD_PAYER } from "./finance.js";
+import { allocations, brl, compareMonths, offsetPairs, installment, isFee, isLateFee, monthOffsetLabel, ownerTotals, plain, projection, round2, sortInvoices, splitCents, suggestOwners, historyTransactions, num, unclaimed, CARD_PAYER } from "./finance.js";
 import { pdfs, pdfUrl, store } from "./store.js";
 import { $, app, avatar, canEdit, color, daysUntil, describe, esc, first, month, PILL } from "./ui.js";
 
@@ -159,6 +159,7 @@ export function renderIdentificar() {
   <div class="sticky"><div class="card slim">
     <div class="row-between"><strong>${done} de ${list.length} identificadas</strong><span class="sub">${totals.unknownCount ? `falta ${brl(totals.unknown)}` : "tudo certo"}</span></div>
     <div class="prog"><b style="width:${list.length ? done / list.length * 100 : 100}%"></b></div>
+    ${canEdit() && unclaimed(list).length ? '<button class="btn wa ask" data-action="unclaimed-msg">Perguntar no grupo de quem são</button>' : ""}
   </div></div>
   ${pending.length ? "" : `<div class="alert ok"><span class="ico">✓</span><div><strong>Tudo identificado</strong><p>Agora é cobrar: abra a Visão do mês e envie as mensagens.</p></div><button class="act" data-action="go" data-arg="mes">Ir para cobranças</button></div>`}
   ${GROUPS.map(([id, title, test, hint]) => {

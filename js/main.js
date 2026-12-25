@@ -3,7 +3,7 @@ import { allocations, assignOwners, isFee, isLateFee, plain, settleOffsets, sort
 import { commit, connect, load, loadPdfList, store, uploadPdf } from "./store.js";
 import { $, $$, app, canEdit, esc, month, toast } from "./ui.js";
 import { filters, isSplitMode, recentlyAssigned, renderFuturo, renderHistorico, renderIdentificar, renderLancamentos, renderMes, renderPessoa, renderPessoas, toggleSplit } from "./views.js";
-import { editPayment, editProfile, editTransaction, groupSummary, personalLink, sendMessage, settings, shareImage } from "./dialogs.js";
+import { editPayment, editProfile, editTransaction, groupSummary, personalLink, sendMessage, settings, shareImage, unclaimedSummary } from "./dialogs.js";
 import { renderImportar } from "./import-view.js";
 
 const TABS = [["mes", "Visão do mês"], ["identificar", "Identificar"], ["pessoas", "Pessoas"], ["lancamentos", "Lançamentos"], ["futuro", "Próximos meses"], ["historico", "Histórico"]];
@@ -51,7 +51,7 @@ const actions = {
   go: arg => { location.hash = arg; },
   "open-month": id => { app.monthId = id; location.hash = "mes"; route(); },
   settings, "new-profile": () => editProfile(null), profile: editProfile, link: personalLink,
-  msg: sendMessage, "group-msg": groupSummary, pay: editPayment, "share-img": shareImage, "edit-tx": editTransaction, "new-tx": () => editTransaction("new"),
+  msg: sendMessage, "group-msg": groupSummary, "unclaimed-msg": unclaimedSummary, pay: editPayment, "share-img": shareImage, "edit-tx": editTransaction, "new-tx": () => editTransaction("new"),
   print: () => print(),
   pick: arg => {
     const [id, owner] = arg.split("|"), tx = month().transactions.find(t => t.id === Number(id)), current = allocations(tx).map(a => a.owner);
