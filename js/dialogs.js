@@ -131,12 +131,43 @@ function canvasKit(ctx) {
   return { W, PAD, font, fit, wrap, pill };
 }
 
-/** Foto de perfil (assets/rostos/<nome>.png); null quando a pessoa não tem foto. */
-const loadFace = owner => new Promise(resolve => {
+const loadImage = src => new Promise(resolve => {
   const img = new Image();
   img.onload = () => resolve(img); img.onerror = () => resolve(null);
-  img.src = `assets/rostos/${slug(owner)}.png`;
+  img.src = src;
 });
+/** Foto de perfil (assets/rostos/<nome>.png); null quando a pessoa não tem foto. */
+const loadFace = owner => loadImage(`assets/rostos/${slug(owner)}.png`);
+const loadBrand = () => Promise.all(["titulo-painel.webp", "cartao.webp", "grao.png"].map(f => loadImage(`assets/${f}`)));
+
+/** Cabeçalho das imagens, igual ao do site: degradê, cartão vazado no fundo, logo, emoji do cartão e faixa amarela. */
+function drawHeader(ctx, [logo, card], { W, PAD, font }, H, label, accent) {
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
+  const base = ctx.createLinearGradient(W * 0.2, 0, W * 0.8, H);
+  base.addColorStop(0, "#1d3d8f"); base.addColorStop(0.6, "#13285c"); base.addColorStop(1, "#0f2250");
+  ctx.fillStyle = base; ctx.fillRect(0, 0, W, H);
+  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 720);
+  glow.addColorStop(0, "rgba(49,94,231,.6)"); glow.addColorStop(1, "rgba(49,94,231,0)");
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.translate(W - 190, 215); ctx.rotate(-14 * Math.PI / 180);
+  ctx.strokeStyle = "rgba(42,77,166,.5)"; ctx.lineWidth = 27; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.roundRect(-250, -175, 500, 350, 50); ctx.moveTo(-250, -50); ctx.lineTo(250, -50); ctx.stroke(); ctx.restore();
+  const shadow = (blur, y) => { ctx.shadowColor = "rgba(8,21,58,.7)"; ctx.shadowBlur = blur; ctx.shadowOffsetY = y; };
+  const LW = 430, LH = logo ? LW * logo.naturalHeight / logo.naturalWidth : 0;
+  if (logo) { ctx.save(); shadow(24, 12); ctx.drawImage(logo, PAD, 36, LW, LH); ctx.restore(); }
+  if (card) { ctx.save(); shadow(14, 8); ctx.translate(PAD + LW + 34, 160); ctx.rotate(-12 * Math.PI / 180); ctx.drawImage(card, -50, -50, 100, 100); ctx.restore(); }
+  ctx.save(); ctx.translate(PAD + 14, 194); ctx.rotate(Math.PI / 180);
+  font(700, 25); const w = ctx.measureText(label).width + 44;
+  ctx.save(); shadow(18, 10); ctx.fillStyle = "#fff500"; ctx.beginPath(); ctx.roundRect(0, 0, w, 48, 14); ctx.fill(); ctx.restore();
+  ctx.fillStyle = "#13285c"; ctx.fillText(label, 22, 33); ctx.restore();
+  ctx.restore();
+  ctx.fillStyle = accent; ctx.fillRect(0, H, W, 12);
+}
+/** Grão do cabeçalho: última camada, por cima de tudo. */
+function drawGrain(ctx, grain, W, H) {
+  if (!grain) return;
+  ctx.save(); ctx.globalAlpha = 0.75; ctx.fillStyle = ctx.createPattern(grain, "repeat"); ctx.fillRect(0, 0, W, H); ctx.restore();
+}
 
 /** Desenha a foto redonda com anel na cor da pessoa (ou a inicial, sem foto). */
 function drawFace(ctx, img, owner, cx, cy, r) {
@@ -170,7 +201,7 @@ async function showImage(canvas, name, title, alt) {
 /** Imagem do resumo geral: quanto cada pessoa paga no mês. */
 export async function groupImage() {
   const m = month(), { totals, owners, invoice } = m, canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
-  const { W, PAD, font, fit, pill } = canvasKit(ctx);
+  const kit = canvasKit(ctx), { W, PAD, font, fit, pill } = kit, brand = await loadBrand(), H = 440;
   const total = num(invoice.total) || totals.sum, deadline = new Date(m.due.getTime() - 864e5).toLocaleDateString("pt-BR");
   const people = owners.filter(o => totals.people[o] && (totals.people[o].count || Math.abs(totals.people[o].pay) > 0.004));
   const list = [...people.filter(o => o !== CARD_PAYER).sort((a, b) => totals.people[b].pay - totals.people[a].pay), ...people.filter(o => o === CARD_PAYER)];
@@ -181,15 +212,14 @@ export async function groupImage() {
     totals.lateFees >= 1 ? ["warn", `${brl(totals.lateFees)} de multa e juros por atraso`] : ["ok", "Sem multa nem juros nesta fatura"],
   ];
   const faces = Object.fromEntries(await Promise.all(list.map(async o => [o, await loadFace(o)])));
-  const ROW = 128, TOP = 400, cardH = 90 + list.length * ROW + 20;
+  const ROW = 128, TOP = H + 70, cardH = 90 + list.length * ROW + 20;
   canvas.width = W; canvas.height = TOP - 20 + cardH + 60 + checks.length * 56 + 20 + 96 + 110;
 
   ctx.fillStyle = "#f3f5fa"; ctx.fillRect(0, 0, W, canvas.height);
-  ctx.fillStyle = "#13285c"; ctx.fillRect(0, 0, W, 330);
-  ctx.fillStyle = "#315ee7"; ctx.fillRect(0, 330, W, 12);
-  font(600, 28); ctx.fillStyle = "#b9c5e6"; ctx.fillText("RESUMO DA FATURA · CARTÃO BV", PAD, 92);
-  font(700, 72); ctx.fillStyle = "#fff"; ctx.fillText(`${invoice.month} ${invoice.year}`, PAD, 182);
-  font(400, 32); ctx.fillStyle = "#dfe6fb"; ctx.fillText(`Total ${brl(total)} · vence em ${m.due.toLocaleDateString("pt-BR")}`, PAD, 250);
+  drawHeader(ctx, brand, kit, H, "Cartão BV · resumo da fatura", "#315ee7");
+  font(800, 72); ctx.fillStyle = "#fff"; ctx.fillText(`${invoice.month} ${invoice.year}`, PAD, 340);
+  font(400, 32); ctx.fillStyle = "#dfe6fb"; ctx.fillText(`Total ${brl(total)} · vence em ${m.due.toLocaleDateString("pt-BR")}`, PAD, 396);
+  drawGrain(ctx, brand[2], W, H);
 
   ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(PAD, TOP - 20, W - 2 * PAD, cardH, 28); ctx.fill();
   font(700, 26); ctx.fillStyle = "#667085"; ctx.fillText(`QUANTO CADA UM PAGA PARA ${CARD_PAYER.toUpperCase()} ATÉ ${deadline}`, PAD + 40, TOP + 36);
@@ -365,7 +395,7 @@ export function settings() {
 /* ------------------------------------------------------------ imagem 1080×1350 */
 export async function shareImage(owner) {
   const m = month(), p = m.totals.people[owner], c = color(owner), canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
-  const { W, PAD, font, fit, wrap, pill } = canvasKit(ctx);
+  const kit = canvasKit(ctx), { W, PAD, font, fit, wrap, pill } = kit, H = 540;
   const deadline = new Date(m.due.getTime() - 864e5).toLocaleDateString("pt-BR");
   const next = projection(m.transactions, owner)[0] || 0;
   const ending = p.items.filter(({ tx }) => { const part = installment(tx.installment); return part && part.current === part.total; });
@@ -376,32 +406,31 @@ export async function shareImage(owner) {
     font(400, 25, "italic"); const desc = describe(tx) ? wrap(describe(tx), 820, 3) : [];
     return { tx, a, name, desc, h: 128 + desc.length * 34 };
   });
-  const face = await loadFace(owner);
-  const TOP = 850, listH = rows.reduce((s, r) => s + r.h, 0) + Math.max(0, rows.length - 1) * 14;
+  const [face, brand] = await Promise.all([loadFace(owner), loadBrand()]);
+  const TOP = H + 410, listH = rows.reduce((s, r) => s + r.h, 0) + Math.max(0, rows.length - 1) * 14;
   canvas.width = W; canvas.height = TOP + listH + 300;
 
   // fundo e cabeçalho
   ctx.fillStyle = "#f3f5fa"; ctx.fillRect(0, 0, W, canvas.height);
-  ctx.fillStyle = "#13285c"; ctx.fillRect(0, 0, W, 440);
-  ctx.fillStyle = c; ctx.fillRect(0, 440, W, 12);
-  font(600, 28); ctx.fillStyle = "#b9c5e6"; ctx.fillText(`DEMONSTRATIVO · CARTÃO BV · ${m.invoice.month.toUpperCase()} ${m.invoice.year}`, PAD, 84);
-  drawFace(ctx, face, owner, PAD + 115, 262, 115);
-  const nx = PAD + 290;
+  drawHeader(ctx, brand, kit, H, `Cartão BV · ${m.invoice.month} ${m.invoice.year}`, c);
+  drawFace(ctx, face, owner, PAD + 110, 393, 105);
+  const nx = PAD + 265;
   let size = 100; font(800, size); while (size > 56 && ctx.measureText(owner).width > W - nx - PAD) font(800, --size);
-  ctx.fillStyle = "#fff"; ctx.fillText(fit(owner, W - nx - PAD), nx, 262);
+  ctx.fillStyle = "#fff"; ctx.fillText(fit(owner, W - nx - PAD), nx, 402);
   font(400, 32); ctx.fillStyle = "#dfe6fb";
-  ctx.fillText(owner === CARD_PAYER ? `Paga a fatura até ${m.due.toLocaleDateString("pt-BR")}` : `Pagar para ${CARD_PAYER} até ${deadline}`, nx, 322);
+  ctx.fillText(owner === CARD_PAYER ? `Paga a fatura até ${m.due.toLocaleDateString("pt-BR")}` : `Pagar para ${CARD_PAYER} até ${deadline}`, nx, 458);
+  drawGrain(ctx, brand[2], W, H);
 
   // cartão do valor
-  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(PAD, 500, W - 2 * PAD, 290, 28); ctx.fill();
-  ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(PAD, 500, 14, 290, [28, 0, 0, 28]); ctx.fill();
-  font(700, 28); ctx.fillStyle = "#667085"; ctx.fillText("VALOR A PAGAR", PAD + 44, 562);
-  font(800, 128); ctx.fillStyle = "#141c2f"; ctx.fillText(brl(p.pay), PAD + 40, 690);
+  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.roundRect(PAD, H + 60, W - 2 * PAD, 290, 28); ctx.fill();
+  ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(PAD, H + 60, 14, 290, [28, 0, 0, 28]); ctx.fill();
+  font(700, 28); ctx.fillStyle = "#667085"; ctx.fillText("VALOR A PAGAR", PAD + 44, H + 122);
+  font(800, 128); ctx.fillStyle = "#141c2f"; ctx.fillText(brl(p.pay), PAD + 40, H + 250);
   let px = PAD + 44;
-  px += pill(`${p.items.length} ${p.items.length === 1 ? "compra" : "compras"}`, px, 752, "#eef1f6", "#344054");
-  if (ending.length) px += pill(`${ending.length} ${ending.length === 1 ? "termina" : "terminam"} neste mês`, px, 752, "#e7f6ee", "#14804a");
-  px += pill(`próximo mês: ${brl(next)}`, px, 752, "#eaf0ff", "#315ee7");
-  if (p.pending > 0.004) pill(`${brl(p.pending)} fica para depois`, px, 752, "#fff3df", "#a15c00");
+  px += pill(`${p.items.length} ${p.items.length === 1 ? "compra" : "compras"}`, px, H + 312, "#eef1f6", "#344054");
+  if (ending.length) px += pill(`${ending.length} ${ending.length === 1 ? "termina" : "terminam"} neste mês`, px, H + 312, "#e7f6ee", "#14804a");
+  px += pill(`próximo mês: ${brl(next)}`, px, H + 312, "#eaf0ff", "#315ee7");
+  if (p.pending > 0.004) pill(`${brl(p.pending)} fica para depois`, px, H + 312, "#fff3df", "#a15c00");
 
   // compras
   let y = TOP;

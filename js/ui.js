@@ -10,7 +10,7 @@ export const first = owner => String(owner).split("/")[0].split(" ")[0];
 export const slug = owner => String(owner).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 export const color = owner => store.state?.profiles?.[owner]?.color || DEFAULT_COLORS[owner] || "#64748b";
 export const canEdit = () => store.mode === "admin";
-export const describe = tx => tx.note && !/Importado do PDF|identificar respons|revisar descri/i.test(tx.note) ? tx.note : "";
+export const describe = tx => tx.note && !/Importado do PDF|identificar respons|revisar descri|mesmo dono da parcela/i.test(tx.note) ? tx.note : "";
 
 export function avatar(owner, size = "") {
   return `<span class="av ${size}" style="--c:${color(owner)}" aria-hidden="true"><img src="assets/rostos/${slug(owner)}.png" alt="" loading="lazy" onerror="this.remove()">${esc(String(owner)[0] || "?")}</span>`;

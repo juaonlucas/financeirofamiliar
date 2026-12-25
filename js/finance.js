@@ -73,7 +73,7 @@ export function offsetPairs(transactions) {
   return pairs;
 }
 
-const describeNote = tx => tx.note && !/Importado do PDF|identificar respons|revisar descri/i.test(tx.note) ? tx.note : "";
+const describeNote = tx => tx.note && !/Importado do PDF|identificar respons|revisar descri|mesmo dono da parcela/i.test(tx.note) ? tx.note : "";
 
 /** Dá o mesmo dono ao par que se anula (o da cobrança; senão o do estorno; senão quem paga o cartão). */
 export function settleOffsets(transactions) {
@@ -307,7 +307,7 @@ export function whatsappMessage({ owner, invoice, person, status, dueDate }) {
   lines.push("", "🧾 Suas compras:");
   for (const { tx, a } of person.items) {
     const part = installment(tx.installment), shared = Math.abs(a.amount - num(tx.amount)) > 0.005;
-    lines.push(`• ${tx.merchant}${tx.note && !/Importado|identificar|revisar/i.test(tx.note) ? ` — ${tx.note}` : ""}${part ? ` (${tx.installment})` : ""}: ${money(a.amount)}${shared ? ` — sua parte de ${money(tx.amount)}` : ""}${part && part.current === part.total ? " ✅ última" : ""}`);
+    lines.push(`• ${tx.merchant}${tx.note && !/Importado|identificar|revisar|mesmo dono da parcela/i.test(tx.note) ? ` — ${tx.note}` : ""}${part ? ` (${tx.installment})` : ""}: ${money(a.amount)}${shared ? ` — sua parte de ${money(tx.amount)}` : ""}${part && part.current === part.total ? " ✅ última" : ""}`);
   }
   return lines.join("\n");
 }
