@@ -1,16 +1,21 @@
 // Ponto de entrada: carrega os dados, desenha o topo e despacha as ações das telas.
 import { allocations, assignOwners, isFee, isLateFee, plain, settleOffsets, sortInvoices } from "./finance.js";
-import { commit, connect, load, loadPdfList, store, uploadPdf } from "./store.js";
+import { commit, connect, getKey, load, loadPdfList, store, uploadPdf } from "./store.js";
 import { $, $$, app, canEdit, esc, month, toast } from "./ui.js";
 import { filters, isSplitMode, recentlyAssigned, renderFuturo, renderHistorico, renderIdentificar, renderLancamentos, renderMes, renderPessoa, renderPessoas, toggleSplit } from "./views.js";
 import { editPayment, editProfile, editTransaction, groupSummary, personalLink, sendMessage, settings, shareImage, unclaimedSummary } from "./dialogs.js";
 import { renderImportar } from "./import-view.js";
+import { familyDown, familyMonth, familyTransition, leaveFamily, renderFamily, renderFamilyPerson } from "./familia.js";
 
 const TABS = [["mes", "Visão do mês"], ["identificar", "Identificar"], ["pessoas", "Pessoas"], ["lancamentos", "Lançamentos"], ["futuro", "Próximos meses"], ["historico", "Histórico"]];
 
+/** Quem só visualiza vê a tela da família; quem edita pode abri-la em "Como a família vê". */
+const familyMode = () => ["public", "person"].includes(store.mode) || (store.mode === "admin" && app.family);
+let lastFamily = null;
+
 function route() {
   if (store.mode === "loading") return;
-  if (store.mode === "locked") return renderLocked();
+  if (store.mode === "locked") { leaveFamily(); return renderLocked(); }
   const state = store.state;
   if (!state.invoices.some(i => i.id === app.monthId)) app.monthId = state.activeInvoiceId;
   // Separa antes de decodificar: nomes como "Ju/Wellington" vêm com a barra codificada (%2F).
@@ -18,6 +23,15 @@ function route() {
   let name = decodeURIComponent(rawName), arg = decodeURIComponent(rest.join("/"));
   if (store.mode === "person") { name = "pessoa"; arg = store.owner; }
   if (name !== "identificar") recentlyAssigned.clear();
+  if (familyMode()) {
+    const person = name === "pessoa" && month().totals.people[arg] ? arg : "";
+    if (person || name === "mes" || name === "pessoa") {
+      const from = lastFamily; lastFamily = person || "inicio";
+      return familyTransition(from && person, () => person ? renderFamilyPerson(person) : renderFamily({ restore: Boolean(from) }));
+    }
+  }
+  lastFamily = null; leaveFamily();
+  if (name === "completo") name = "mes";
   renderTop(name);
   ({ mes: renderMes, identificar: renderIdentificar, pessoas: renderPessoas, pessoa: () => renderPessoa(arg), lancamentos: renderLancamentos, futuro: renderFuturo, historico: renderHistorico, importar: renderImportar }[name] || renderMes)();
 }
@@ -27,10 +41,10 @@ function renderTop(name) {
   const months = sortInvoices(state.invoices).filter(i => i.id === state.activeInvoiceId || i.transactions?.length);
   $("#subtitle").textContent = person ? `Demonstrativo de ${store.owner}` : "Cartão BV · gestão de João Lucas";
   $("#months").innerHTML = months.map(i => `<button class="${i.id === app.monthId ? "on" : ""}" data-month="${esc(i.id)}">${esc(i.month.slice(0, 3))} ${String(i.year).slice(2)}${i.id === state.activeInvoiceId ? " •" : ""}</button>`).join("");
-  $("#topActions").innerHTML = person ? "" : `${canEdit() ? '<button class="ghost" data-action="go" data-arg="importar">Importar fatura</button>' : ""}<button class="ghost icon" data-action="settings" aria-label="Configurações" title="Configurações">⚙</button>`;
+  $("#topActions").innerHTML = person ? "" : `${canEdit() ? '<button class="ghost" data-action="family-on">Como a família vê</button>' : '<button class="ghost" data-action="go" data-arg="mes">‹ Início</button>'}${canEdit() ? '<button class="ghost" data-action="go" data-arg="importar">Importar fatura</button>' : ""}<button class="ghost icon" data-action="settings" aria-label="Configurações" title="Configurações">⚙</button>`;
   const current = month(), unknown = current.invoice?.legacy ? 0 : current.totals.unknownCount;
   $("#tabs").innerHTML = person ? "" : TABS.filter(([k]) => k !== "identificar" || canEdit() || unknown).map(([k, label]) =>
-    `<button class="${name === k || (name === "pessoa" && k === "pessoas") ? "on" : ""}" data-action="go" data-arg="${k}">${label}${k === "identificar" && unknown ? ` <span class="badge">${unknown}</span>` : ""}</button>`).join("");
+    `<button class="${name === k || (name === "pessoa" && k === "pessoas") ? "on" : ""}" data-action="go" data-arg="${k === "mes" && familyMode() ? "completo" : k}">${label}${k === "identificar" && unknown ? ` <span class="badge">${unknown}</span>` : ""}</button>`).join("");
   $("#tabsBar").hidden = person;
   $("#sync").textContent = store.status;
   $("#sync").className = `sync ${store.statusKind || ""}`;
@@ -50,6 +64,9 @@ function renderLocked() {
 const actions = {
   go: arg => { location.hash = arg; },
   "open-month": id => { app.monthId = id; location.hash = "mes"; route(); },
+  "family-down": familyDown, "family-month": familyMonth,
+  "family-on": () => { app.family = true; lastFamily = null; if (/^#?(mes)?$/.test(location.hash)) route(); else location.hash = "mes"; },
+  "family-off": () => { app.family = false; route(); window.scrollTo(0, 0); },
   settings, "new-profile": () => editProfile(null), profile: editProfile, link: personalLink,
   msg: sendMessage, "group-msg": groupSummary, "unclaimed-msg": unclaimedSummary, pay: editPayment, "share-img": shareImage, "edit-tx": editTransaction, "new-tx": () => editTransaction("new"),
   print: () => print(),
@@ -120,11 +137,13 @@ $("#dialog").addEventListener("click", event => { if (event.target.id === "dialo
 store.listeners.add(kind => {
   if (kind === "status") { const el = $("#sync"); el.textContent = store.status; el.className = `sync ${store.statusKind || ""}`; return; }
   if (kind === "conflict") toast("Outro aparelho salvou antes. Carregamos a versão mais nova; refaça a última alteração.");
+  if (kind === "pdfs" && document.body.classList.contains("fam")) return; // não reinicia as animações
   if (kind === "load") { app.monthId = store.state?.activeInvoiceId || null; if (store.state) loadPdfList(); }
   const scrollY = scrollY_();
   route();
   if (kind === "change") window.scrollTo(0, scrollY);
 });
 const scrollY_ = () => window.scrollY;
-addEventListener("hashchange", () => { route(); window.scrollTo(0, 0); });
+addEventListener("hashchange", () => { route(); if (!lastFamily) window.scrollTo(0, 0); });
+if (!getKey() || new URLSearchParams(location.search).get("p")) document.body.classList.add("fam"); // evita piscar o cabeçalho antigo
 load();

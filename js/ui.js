@@ -2,7 +2,7 @@
 import { DEFAULT_COLORS, monthView, ownerTotals, paymentStatus, invoiceDueDate } from "./finance.js";
 import { store } from "./store.js";
 
-export const app = { monthId: null };
+export const app = { monthId: null, family: false };
 export const $ = selector => document.querySelector(selector);
 export const $$ = selector => [...document.querySelectorAll(selector)];
 export const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
