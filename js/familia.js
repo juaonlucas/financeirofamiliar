@@ -1,5 +1,5 @@
 // Tela da família (quem só visualiza): abertura com a logo, total, quadrantes com as fotos e o perfil de cada um.
-import { brl, CARD_PAYER, installment, monthOffsetLabel, num, ownerTotals, projection, round2, sortInvoices } from "./finance.js";
+import { allocations, brl, CARD_PAYER, installment, monthOffsetLabel, num, ownerTotals, projection, round2, sortInvoices } from "./finance.js";
 import { store } from "./store.js";
 import { $, $$, app, color, daysUntil, describe, esc, first, month, slug } from "./ui.js";
 
@@ -28,10 +28,34 @@ function count(el) {
 }
 const counter = (value, cls) => `<strong class="${cls}" data-count="${value}" aria-label="${brl(value)}">${brl(still() ? value : 0)}</strong>`;
 
+/** Chuva de papel picado saindo do elemento. */
+function confetti(host, amount) {
+  if (still() || !host.isConnected) return;
+  const box = document.createElement("span"), colors = ["#fff500", "#3ddc84", "#ffffff", "#ff4f86", "#5b8cff"];
+  box.className = "f-confetti"; box.setAttribute("aria-hidden", "true");
+  box.innerHTML = Array.from({ length: amount }, (_, i) => {
+    const angle = Math.random() * Math.PI * 2, far = 60 + Math.random() * 130;
+    return `<i style="--x:${Math.cos(angle) * far}px;--y:${Math.sin(angle) * far - 60}px;--r:${Math.random() * 900 - 450}deg;--d:${Math.random() * 180}ms;background:${colors[i % colors.length]}"></i>`;
+  }).join("");
+  host.append(box);
+  setTimeout(() => box.remove(), 2400);
+}
+const stamp = '<b class="f-stamp">✓ PAGO</b>';
+
+/** Compras sem dono: alerta com a lista ou, quando não falta nenhuma, a comemoração. */
+function ownerNotice(m) {
+  const { invoice, totals, transactions } = m;
+  if (invoice.legacy || !m.owners.length) return "";
+  if (!totals.unknownCount) return `<div class="f-notice done rise" data-party="34"><img src="assets/festa.webp" width="160" height="160" alt=""><div><strong>Uhul, conseguimos!</strong><p>Nenhuma compra pendente de identificação em ${esc(invoice.month.toLowerCase())}.</p></div></div>`;
+  const n = totals.unknownCount, list = transactions.filter(tx => !allocations(tx).length).sort((a, b) => num(b.amount) - num(a.amount));
+  return `<details class="f-notice warn rise"><summary><img src="assets/lupa.webp" width="160" height="160" alt=""><div><strong>${n} ${n === 1 ? "compra" : "compras"} sem dono</strong><p>${brl(totals.unknown)} ainda sem identificação. Alguma é sua?</p></div><span class="f-open">Ver ${n === 1 ? "qual é" : "quais são"}</span></summary>
+    <ul>${list.map(tx => `<li><span>${esc(shop(tx))}<small>${esc(tx.date)}${tx.installment ? ` · parcela ${esc(tx.installment)}` : ""}</small></span><b>${brl(num(tx.amount))}</b></li>`).join("")}</ul><p class="f-hint">Reconheceu alguma? Avise ao João Lucas.</p></details>`;
+}
+
 /** Mostra cada bloco quando ele entra na tela. */
 function reveal(instant = false) {
   observer?.disconnect();
-  const show = el => { el.classList.add("on"); if (el.dataset.count) count(el); };
+  const show = el => { el.classList.add("on"); if (el.dataset.count) count(el); if (el.dataset.party) setTimeout(() => confetti(el, Number(el.dataset.party)), 850); };
   const items = $$("#view .rise, #view [data-count]");
   if (instant) { items.forEach(el => { el.classList.add("on", "now"); if (el.dataset.count) el.textContent = brl(Number(el.dataset.count)); }); return; }
   observer = new IntersectionObserver(entries => entries.forEach(e => { if (e.isIntersecting) { show(e.target); observer.unobserve(e.target); } }), { threshold: 0.2 });
@@ -94,12 +118,13 @@ export function renderFamily({ restore = false } = {}) {
   <section class="f-people">
     <h2 class="rise">Toque na sua foto</h2>
     <p class="f-label rise">${people.length ? `Cada um paga para ${CARD_PAYER} até ${new Date(due.getTime() - 864e5).toLocaleDateString("pt-BR")}.` : "Esta fatura ainda não foi dividida por pessoa."}</p>
+    ${totals.unknownCount ? ownerNotice(m) : ""}
     <div class="f-grid">${people.map((o, i) => {
       const p = totals.people[o], paid = m.status(o).status === "paid";
-      return `<button class="f-tile rise" style="--t:${deep(color(o))};--i:${i % 4}" data-action="go" data-arg="pessoa/${encodeURIComponent(o)}" data-owner="${esc(o)}">
-        ${photo(o)}<span class="f-tile-name">${esc(o)}</span>${counter(p.pay, "f-tile-value")}<small>${paid ? "✓ pagou" : buys(p.count)}</small></button>`;
+      return `<button class="f-tile rise ${paid ? "paid" : ""}" ${paid ? 'data-party="16"' : ""} style="--t:${deep(color(o))};--i:${i % 4}" data-action="go" data-arg="pessoa/${encodeURIComponent(o)}" data-owner="${esc(o)}">
+        <span class="f-face">${photo(o)}${paid ? stamp : ""}</span><span class="f-tile-name">${esc(o)}</span>${counter(p.pay, "f-tile-value")}<small>${buys(p.count)}</small></button>`;
     }).join("")}</div>
-    ${totals.unknownCount ? `<div class="f-unknown rise"><span>Sem dono<small>${buys(totals.unknownCount)} para identificar</small></span><b>${brl(totals.unknown)}</b></div>` : ""}
+    ${totals.unknownCount ? "" : ownerNotice(m)}
     <div class="f-more"><button class="f-chip" data-action="go" data-arg="completo">Ver painel completo</button></div>
   </section>`;
 
@@ -156,7 +181,7 @@ export function renderFamilyPerson(owner) {
   $("#view").innerHTML = `
   <div class="f-prof-top">${personal ? '<span class="f-home">' : '<button class="f-home" data-action="go" data-arg="mes" aria-label="Voltar ao início">'}<img src="assets/titulo-painel.webp" width="840" height="272" alt="Painel Família">${personal ? `</span><span class="f-tag">${esc(invoice.month.slice(0, 3))} ${esc(invoice.year)}</span>` : '</button><button class="f-chip" data-action="go" data-arg="mes">‹ Todo mundo</button>'}</div>
   <div class="f-prof" data-owner="${esc(owner)}" style="--c:${color(owner)}">
-    <section class="f-me">${photo(owner, "xl")}
+    <section class="f-me ${s.status === "paid" ? "paid rise" : ""}" ${s.status === "paid" ? 'data-party="30"' : ""}><span class="f-face">${photo(owner, "xl")}${s.status === "paid" ? stamp : ""}</span>
       <p class="f-label">${esc(owner)}, sua parte em ${esc(name)}</p>
       ${counter(p.pay, "f-big")}
       <span class="f-tag pay ${s.status === "paid" ? "ok" : ""}">${pay}</span>
